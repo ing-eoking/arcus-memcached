@@ -397,7 +397,6 @@ static void settings_init(void)
     settings.allow_detailed = true;
     settings.reqs_per_event = DEFAULT_REQS_PER_EVENT;
     settings.backlog = 1024;
-    settings.binding_protocol = negotiating_prot;
     settings.item_size_max = 1024 * 1024; /* The famous 1MB upper limit. */
     settings.max_list_size = 50000; /* DEFAULT_MAX_LIST_SIZE */
     settings.max_set_size = 50000; /* DEFAULT_MAX_SET_SIZE */
@@ -452,15 +451,6 @@ static int add_msghdr(conn *c)
     }
 
     return 0;
-}
-
-static bool parse_binding_protocol(const char *protstr)
-{
-    if (strcmp(protstr, "ascii") == 0) settings.binding_protocol = ascii_prot;
-    else if (strcmp(protstr, "binary") == 0) settings.binding_protocol = binary_prot;
-    else if (strcmp(protstr, "auto") == 0) settings.binding_protocol = negotiating_prot;
-    else return false;
-    return true;
 }
 
 static const char *prot_text(enum protocol prot)
@@ -664,7 +654,7 @@ conn *conn_new(const int sfd, STATE_FUNC init_state,
     }
 
     c->transport = transport;
-    c->protocol = settings.binding_protocol;
+    c->protocol = negotiating_prot;
 
     /* unix socket mode doesn't need this, so zeroed out.  but why
      * is this done for every command?  presumably for UDP
@@ -8195,8 +8185,6 @@ static void process_stats_settings(ADD_STAT add_stats, void *c)
     APPEND_STAT("reqs_per_event", "%d", settings.reqs_per_event);
     APPEND_STAT("cas_enabled", "%s", settings.use_cas ? "yes" : "no");
     APPEND_STAT("tcp_backlog", "%d", settings.backlog);
-    APPEND_STAT("binding_protocol", "%s",
-                prot_text(settings.binding_protocol));
 
     APPEND_STAT("auth_sasl_engine", "%s", sasl_engine_string());
     APPEND_STAT("auth_required_sasl", "%s", settings.require_sasl ? "yes" : "no");
@@ -15009,7 +14997,6 @@ static void usage(void)
            "              starvation (default: 20)\n");
     printf("-C            Disable use of CAS\n");
     printf("-b            Set the backlog queue limit (default: 1024)\n");
-    printf("-B            Binding protocol - one of ascii, binary, or auto (default)\n");
     printf("-I            Override the size of each slab page. Adjusts max item size\n"
            "              (default: 1mb, min: 1k, max: 128m)\n");
     printf("-E <engine>   Engine to load, must be given (for example, -E .libs/default_engine.so)\n");
@@ -15807,7 +15794,6 @@ static int load_config_file(const char *path)
         { .key = "threads",          .datatype = DT_UINT32,   .value.dt_uint32   = (uint32_t*)&settings.num_threads },
         { .key = "reqs_per_event",   .datatype = DT_UINT32,   .value.dt_uint32   = (uint32_t*)&settings.reqs_per_event },
         { .key = "backlog",          .datatype = DT_UINT32,   .value.dt_uint32   = (uint32_t*)&settings.backlog },
-        { .key = "protocol",         .datatype = DT_CALLBACK, .value.dt_callback = (bool(*)(char*))parse_binding_protocol },
         { .key = "engine_config",    .datatype = DT_STRING,   .value.dt_string   = &settings.engine_config },
         { .key = "engine_path",      .datatype = DT_STRING,   .value.dt_string   = &settings.engine_path },
         { .key = "eviction",         .datatype = DT_BOOL,     .value.dt_bool     = &settings.evict_to_free },
@@ -15916,7 +15902,6 @@ int main (int argc, char **argv)
           "R:"  /* max requests per event */
           "C"   /* Disable use of CAS */
           "b:"  /* backlog queue limit */
-          "B:"  /* Binding protocol */
           "I:"  /* Max item size */
           "S"   /* Sasl ON */
           "E:"  /* Engine to load */
@@ -16027,14 +16012,6 @@ int main (int argc, char **argv)
             break;
         case 'b' :
             settings.backlog = atoi(optarg);
-            break;
-        case 'B':
-            if (!parse_binding_protocol(optarg)) {
-                mc_logger->log(EXTENSION_LOG_WARNING, NULL,
-                        "Invalid value for binding protocol: %s\n"
-                        " -- should be one of auto, binary, or ascii\n", optarg);
-                exit(EXIT_FAILURE);
-            }
             break;
         case 'I':
             unit = optarg[strlen(optarg)-1];

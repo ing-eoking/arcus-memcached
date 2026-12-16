@@ -245,7 +245,6 @@ struct settings {
     bool allow_detailed;    /* detailed stats commands are allowed */
     int reqs_per_event;     /* Maximum number of io to process on each io-event. */
     bool use_cas;
-    enum protocol binding_protocol;
     int backlog;
     size_t item_size_max;   /* Maximum item size, and upper end for slabs */
     bool require_sasl;      /* require SASL auth */
