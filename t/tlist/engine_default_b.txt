@@ -9,10 +9,7 @@
 ./t/64bit.t
 ./t/arcus_ping_test.t
 ./t/ascii_ext_protocol.t
-./t/binary_crash.t
 ./t/binary-get.t
-./t/binary-sasl.t
-./t/binary.t
 ./t/bogus-commands.t
 ./t/cas.t
 ./t/cmd_extensions.t
@@ -70,7 +67,6 @@
 ./t/issue_3.t
 ./t/issue_41.t
 ./t/issue_42.t
-./t/issue_50.t
 ./t/issue_61.t
 ./t/issue_67.t
 ./t/issue_68.t

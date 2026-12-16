@@ -243,10 +243,6 @@ elif test "x$enable_sasl" = "xyes"; then
     fi
   ])
 fi
-# even though the test won't run if no sasl, still need to generate
-SASLPASSWD2=$ac_cv_saslpasswd2
-AC_SUBST(SASLPASSWD2)
-AC_CONFIG_FILES(t/binary-sasl.t)
 
 AC_ARG_ENABLE(sticky-item,
   [AS_HELP_STRING([--disable-sticky-item],[Disable sticky item support])],

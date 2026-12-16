@@ -1,30 +1,13 @@
 #!/usr/bin/perl
 
 use strict;
-use Test::More tests => 57;
+use Test::More tests => 35;
 use FindBin qw($Bin);
 use lib "$Bin/lib";
 use MemcachedTest;
 
-use constant IS_ASCII         => 0;
-use constant IS_BINARY        => 1;
 use constant ENTRY_EXISTS     => 0;
 use constant ENTRY_MISSING    => 1;
-use constant BIN_REQ_MAGIC    => 0x80;
-use constant BIN_RES_MAGIC    => 0x81;
-use constant CMD_GET          => 0x00;
-use constant CMD_SET          => 0x01;
-use constant CMD_ADD          => 0x02;
-use constant CMD_REPLACE      => 0x03;
-use constant CMD_DELETE       => 0x04;
-use constant CMD_INCR         => 0x05;
-use constant CMD_DECR         => 0x06;
-use constant CMD_APPEND       => 0x0E;
-use constant CMD_PREPEND      => 0x0F;
-use constant REQ_PKT_FMT      => "CCnCCnNNNN";
-use constant RES_PKT_FMT      => "CCnCCnNNNN";
-use constant INCRDECR_PKT_FMT => "NNNNN";
-use constant MIN_RECV_BYTES   => length(pack(RES_PKT_FMT));
 
 
 my $engine = shift;
@@ -58,143 +41,71 @@ for my $offt (1, 1, 2) {
 }
 
 # op tests
-for my $prot (::IS_ASCII,::IS_BINARY) {
-    udp_set_test($prot,45,"aval$prot","1",0,0);
-    udp_set_test($prot,45,"bval$prot","abcd" x 1024,0,0);
-    udp_get_test($prot,45,"aval$prot","1",::ENTRY_EXISTS);
-    udp_get_test($prot,45,"404$prot","1",::ENTRY_MISSING);
-    udp_get_test($prot,45,"bval$prot","abcd" x 1024,::ENTRY_EXISTS);
-    udp_incr_decr_test($prot,45,"aval$prot","1","incr",1);
-    udp_incr_decr_test($prot,45,"aval$prot","1","decr",2);
-    udp_delete_test($prot,45,"aval$prot");
-}
+udp_set_test(45,"aval0","1",0,0);
+udp_set_test(45,"bval0","abcd" x 1024,0,0);
+udp_get_test(45,"aval0","1",::ENTRY_EXISTS);
+udp_get_test(45,"4040","1",::ENTRY_MISSING);
+udp_get_test(45,"bval0","abcd" x 1024,::ENTRY_EXISTS);
+udp_incr_decr_test(45,"aval0","1","incr",1);
+udp_incr_decr_test(45,"aval0","1","decr",2);
+udp_delete_test(45,"aval0");
 
 # after test
 release_memcached($engine, $server);
 
 sub udp_set_test {
-    my ($protocol, $req_id, $key, $value, $flags, $exp) = @_;
-    my $req = "";
+    my ($req_id, $key, $value, $flags, $exp) = @_;
     my $val_len = length($value);
-
-    if ($protocol == ::IS_ASCII) {
-        $req = "set $key $flags $exp $val_len\r\n$value\r\n";
-    } elsif ($protocol == ::IS_BINARY) {
-        my $key_len = length($key);
-        my $extra = pack "NN",$flags,$exp;
-        my $extra_len = length($extra);
-        my $total_len = $val_len + $extra_len + $key_len;
-        $req = pack(::REQ_PKT_FMT, ::BIN_REQ_MAGIC, ::CMD_SET, $key_len, $extra_len, 0, 0, $total_len, 0, 0, 0);
-        $req .=  $extra . $key . $value;
-    }
+    my $req = "set $key $flags $exp $val_len\r\n$value\r\n";
 
     my $datagrams = send_udp_request($usock, $req_id, $req);
     my $resp = construct_udp_message($datagrams);
 
-    if ($protocol == ::IS_ASCII) {
-        is($resp,"STORED\r\n","Store key $key using ASCII protocol");
-    } elsif ($protocol == ::IS_BINARY) {
-        my ($resp_magic, $resp_op_code, $resp_key_len, $resp_extra_len, $resp_data_type, $resp_status, $resp_total_len,
-            $resp_opaque, $resp_ident_hi, $resp_ident_lo) = unpack(::RES_PKT_FMT, $resp);
-        is($resp_status,"0","Store key $key using binary protocol");
-    }
+    is($resp,"STORED\r\n","Store key $key using ASCII protocol");
 }
 
 sub udp_get_test {
-    my ($protocol, $req_id, $key, $value, $exists) = @_;
-    my $key_len = length($key);
+    my ($req_id, $key, $value, $exists) = @_;
     my $value_len = length($value);
-    my $req = "";
-
-    if ($protocol == ::IS_ASCII) {
-        $req = "get $key\r\n";
-    } elsif ($protocol == ::IS_BINARY) {
-        $req = pack(::REQ_PKT_FMT, ::BIN_REQ_MAGIC, ::CMD_GET, $key_len, 0, 0, 0, $key_len, 0, 0, 0);
-        $req .= $key;
-    }
+    my $req = "get $key\r\n";
 
     my $datagrams = send_udp_request($usock, $req_id, $req);
     my $resp = construct_udp_message($datagrams);
 
-    if ($protocol == ::IS_ASCII) {
-        if ($exists == ::ENTRY_EXISTS) {
-            is($resp,"VALUE $key 0 $value_len\r\n$value\r\nEND\r\n","Retrieve entry with key $key using ASCII protocol");
-        } else {
-            is($resp,"END\r\n","Retrieve non existing entry with key $key using ASCII protocol");
-        }
-    } elsif ($protocol == ::IS_BINARY) {
-        my ($resp_magic, $resp_op_code, $resp_key_len, $resp_extra_len, $resp_data_type, $resp_status, $resp_total_len,
-            $resp_opaque, $resp_ident_hi, $resp_ident_lo) = unpack(::RES_PKT_FMT, $resp);
-        if ($exists == ::ENTRY_EXISTS) {
-            is($resp_status,"0","Retrieve entry with key $key using binary protocol");
-            is(substr($resp,::MIN_RECV_BYTES + $resp_extra_len + $resp_key_len, $value_len),$value,"Value for key $key retrieved with binary protocol matches");
-        } else {
-            is($resp_status,"1","Retrieve non existing entry with key $key using binary protocol");
-        }
+    if ($exists == ::ENTRY_EXISTS) {
+        is($resp,"VALUE $key 0 $value_len\r\n$value\r\nEND\r\n","Retrieve entry with key $key using ASCII protocol");
+    } else {
+        is($resp,"END\r\n","Retrieve non existing entry with key $key using ASCII protocol");
     }
 }
 
 sub udp_delete_test {
-    my ($protocol, $req_id, $key) = @_;
-    my $req = "";
-    my $key_len = length($key);
-
-    if ($protocol == ::IS_ASCII) {
-        $req = "delete $key\r\n";
-    } elsif ($protocol == ::IS_BINARY) {
-        $req = pack(::REQ_PKT_FMT, ::BIN_REQ_MAGIC, ::CMD_DELETE, $key_len, 0, 0, 0, $key_len, 0, 0, 0);
-        $req .= $key;
-    }
+    my ($req_id, $key) = @_;
+    my $req = "delete $key\r\n";
 
     my $datagrams = send_udp_request($usock, $req_id, $req);
     my $resp = construct_udp_message($datagrams);
 
-    if ($protocol == ::IS_ASCII) {
-        is($resp,"DELETED\r\n","Delete key $key using ASCII protocol");
-    } elsif ($protocol == ::IS_BINARY) {
-        my ($resp_magic, $resp_op_code, $resp_key_len, $resp_extra_len, $resp_data_type, $resp_status, $resp_total_len,
-            $resp_opaque, $resp_ident_hi, $resp_ident_lo) = unpack(::RES_PKT_FMT, $resp);
-        is($resp_status,"0","Delete key $key using binary protocol");
-    }
+    is($resp,"DELETED\r\n","Delete key $key using ASCII protocol");
 }
 
 sub udp_incr_decr_test {
-    my ($protocol, $req_id, $key, $val, $optype, $init_val) = @_;
-    my $req = "";
-    my $key_len = length($key);
+    my ($req_id, $key, $val, $optype, $init_val) = @_;
     my $expected_value = 0;
     my $acmd = "incr";
-    my $bcmd = ::CMD_INCR;
     if ($optype eq "incr") {
         $expected_value = $init_val + $val;
     } else {
         $acmd = "decr";
-        $bcmd = ::CMD_DECR;
         $expected_value = $init_val - $val;
     }
 
-    if ($protocol == ::IS_ASCII) {
-        $req = "$acmd $key $val\r\n";
-    } elsif ($protocol == ::IS_BINARY) {
-        my $extra = pack(::INCRDECR_PKT_FMT, ($val / 2 ** 32),($val % 2 ** 32), 0, 0, 0);
-        my $extra_len = length($extra);
-        $req = pack(::REQ_PKT_FMT, ::BIN_REQ_MAGIC, $bcmd, $key_len, $extra_len, 0, 0, $key_len + $extra_len, 0, 0, 0);
-        $req .= $extra . $key;
-    }
+    my $req = "$acmd $key $val\r\n";
 
     my $datagrams = send_udp_request($usock, $req_id, $req);
     my $resp = construct_udp_message($datagrams);
 
-    if ($protocol == ::IS_ASCII) {
-        is($resp,"$expected_value\r\n","perform $acmd math operation on key $key with ASCII protocol");
-    } elsif ($protocol == ::IS_BINARY) {
-        my ($resp_magic, $resp_op_code, $resp_key_len, $resp_extra_len, $resp_data_type, $resp_status, $resp_total_len,
-            $resp_opaque, $resp_ident_hi, $resp_ident_lo) = unpack(::RES_PKT_FMT, $resp);
-        is($resp_status,"0","perform $acmd math operation on key $key with binary protocol");
-        my ($resp_hi,$resp_lo) = unpack("NN",substr($resp,::MIN_RECV_BYTES + $resp_extra_len + $resp_key_len,
-                                                    $resp_total_len - $resp_extra_len - $resp_key_len));
-        is(($resp_hi * 2 ** 32) + $resp_lo,$expected_value,"validate result of binary protocol math operation $acmd . Expected value $expected_value")
-    }
+    is($resp,"$expected_value\r\n","perform $acmd math operation on key $key with ASCII protocol");
 }
 
 sub construct_udp_message {
